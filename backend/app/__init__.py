@@ -1,8 +1,10 @@
+import re
 import sqlite3
 import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -18,6 +20,7 @@ from app.config import (
 )
 from app.database.db import close_db, get_db, init_db
 from app.logging_config import configure_logging
+from app.routes.activity import router as activity_router
 from app.routes.ai import router as ai_router
 from app.routes.auth import router as auth_router
 from app.routes.citations import router as citations_router
@@ -91,7 +94,11 @@ def create_app(config_class=Config) -> FastAPI:
         regex_parts.append(r'^https?://(localhost|127\.0\.0\.1):(517\d|417\d)$')
     custom_regex = (settings.get('CORS_ORIGIN_REGEX') or '').strip()
     if custom_regex:
-        regex_parts.append(custom_regex)
+        try:
+            re.compile(custom_regex)
+            regex_parts.append(custom_regex)
+        except re.error as exc:
+            logger.warning('Ignoring invalid CORS_ORIGIN_REGEX pattern: %s', exc)
     allow_origin_regex = '|'.join(f'(?:{part})' for part in regex_parts) if regex_parts else None
     app.add_middleware(
         CORSMiddleware,
@@ -163,7 +170,7 @@ def create_app(config_class=Config) -> FastAPI:
             status_code=status.HTTP_400_BAD_REQUEST,
             content={
                 'error': msg,
-                'detail': exc.errors(),
+                'detail': jsonable_encoder(exc.errors()),
             },
         )
 
@@ -188,6 +195,7 @@ def create_app(config_class=Config) -> FastAPI:
         )
 
     app.include_router(auth_router)
+    app.include_router(activity_router)
     app.include_router(papers_router)
     app.include_router(citations_router)
     app.include_router(dashboard_router)

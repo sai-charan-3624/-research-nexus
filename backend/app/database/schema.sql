@@ -133,6 +133,20 @@ CREATE TABLE IF NOT EXISTS research_notes (
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
+CREATE TABLE IF NOT EXISTS active_visitors (
+    visitor_id TEXT PRIMARY KEY,
+    first_seen TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    last_seen TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS site_metrics (
+    metric_key TEXT PRIMARY KEY,
+    metric_value INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+
+INSERT OR IGNORE INTO site_metrics (metric_key, metric_value) VALUES ('total_visits', 0);
+
 CREATE INDEX IF NOT EXISTS idx_papers_upload_date ON papers(upload_date DESC);
 CREATE INDEX IF NOT EXISTS idx_papers_year ON papers(publication_year);
 CREATE INDEX IF NOT EXISTS idx_papers_title ON papers(title);
@@ -158,4 +172,5 @@ CREATE INDEX IF NOT EXISTS idx_research_notes_user_id ON research_notes(user_id,
 CREATE INDEX IF NOT EXISTS idx_research_notes_paper_id ON research_notes(paper_id);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_user_sessions_token_hash ON user_sessions(token_hash);
+CREATE INDEX IF NOT EXISTS idx_active_visitors_last_seen ON active_visitors(last_seen);
 CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON user_sessions(user_id);

@@ -10,6 +10,7 @@ import {
   fetchCurrentUser,
   fetchDashboardStats,
   fetchHistory,
+  fetchLiveActivityStats,
   fetchPapers,
   getDefaultApiBaseUrl,
   getStoredAuthToken,
@@ -18,9 +19,15 @@ import {
   registerRequest,
   registerUnauthorizedHandler,
   reindexPaperRequest,
+  sendActivityHeartbeat,
   setStoredAuthToken,
   uploadPaperRequest,
 } from '../services/apiClient';
+import {
+  claimHeartbeatSlot,
+  getOrCreateVisitorId,
+  HEARTBEAT_INTERVAL_MS,
+} from '../services/visitorTracker';
 
 const STORAGE_KEYS = {
   STARRED_IDS: 'rn_starred_ids_v2',
@@ -171,6 +178,15 @@ export function ResearchProvider({ children }) {
     checking: false,
     message: 'Connecting...',
     lastCheckedAt: null,
+  });
+  const [liveActivity, setLiveActivity] = useState({
+    currentlyOnline: 0,
+    totalRegisteredUsers: 0,
+    totalVisits: 0,
+    activeWindowSeconds: 60,
+    lastUpdated: null,
+    loading: true,
+    error: '',
   });
 
   useEffect(() => {
@@ -380,9 +396,105 @@ export function ResearchProvider({ children }) {
     clearLocalSession();
   }, [settings.apiBaseUrl, clearLocalSession]);
 
+  const refreshLiveActivity = useCallback(async () => {
+    const res = await fetchLiveActivityStats(settings.apiBaseUrl);
+    if (res.ok && res.data) {
+      setLiveActivity({
+        currentlyOnline: res.data.currently_online ?? 0,
+        totalRegisteredUsers: res.data.total_registered_users ?? 0,
+        totalVisits: res.data.total_visits ?? 0,
+        activeWindowSeconds: res.data.active_window_seconds ?? 60,
+        lastUpdated: res.data.last_updated || new Date().toISOString(),
+        loading: false,
+        error: '',
+      });
+    } else {
+      setLiveActivity((prev) => ({
+        ...prev,
+        loading: false,
+        error: 'Live activity counts are temporarily unavailable. Please try again.',
+      }));
+    }
+    return res;
+  }, [settings.apiBaseUrl]);
+
   useEffect(() => {
     refreshBackendStatus();
   }, [refreshBackendStatus]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      return undefined;
+    }
+
+    const visitorId = getOrCreateVisitorId();
+    let timerId = null;
+    let closed = false;
+
+    const dispatchHeartbeat = async (force = false) => {
+      if (closed || document.visibilityState === 'hidden') return;
+      if (!claimHeartbeatSlot(force)) return;
+      const res = await sendActivityHeartbeat(settings.apiBaseUrl, visitorId);
+      if (closed) return;
+      if (res.ok && res.data) {
+        setLiveActivity({
+          currentlyOnline: res.data.currently_online ?? 0,
+          totalRegisteredUsers: res.data.total_registered_users ?? 0,
+          totalVisits: res.data.total_visits ?? 0,
+          activeWindowSeconds: res.data.active_window_seconds ?? 60,
+          lastUpdated: res.data.last_updated || new Date().toISOString(),
+          loading: false,
+          error: '',
+        });
+      }
+    };
+
+    const stopHeartbeatTimer = () => {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    };
+
+    const startHeartbeatTimer = () => {
+      stopHeartbeatTimer();
+      if (closed || document.visibilityState === 'hidden') return;
+      timerId = window.setInterval(() => {
+        dispatchHeartbeat(false);
+      }, HEARTBEAT_INTERVAL_MS);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        stopHeartbeatTimer();
+      } else {
+        dispatchHeartbeat(true);
+        startHeartbeatTimer();
+      }
+    };
+
+    const handlePageClose = () => {
+      closed = true;
+      stopHeartbeatTimer();
+    };
+
+    if (document.visibilityState !== 'hidden') {
+      dispatchHeartbeat(true);
+      startHeartbeatTimer();
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageClose);
+    window.addEventListener('beforeunload', handlePageClose);
+
+    return () => {
+      closed = true;
+      stopHeartbeatTimer();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageClose);
+      window.removeEventListener('beforeunload', handlePageClose);
+    };
+  }, [settings.apiBaseUrl]);
 
   const uploadPaper = useCallback(
     async (formData) => {
@@ -521,6 +633,8 @@ export function ResearchProvider({ children }) {
     dataLoading,
     apiError,
     backendStatus,
+    liveActivity,
+    refreshLiveActivity,
     currentUser,
     isAuthenticated: Boolean(authToken && currentUser),
     authReady,

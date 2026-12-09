@@ -42,7 +42,14 @@ class Config:
         'CORS_ORIGINS',
         'http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174',
     )
-    CORS_ORIGINS = [origin.strip().rstrip('/') for origin in raw_origins.split(',') if origin.strip()]
+    frontend_url = os.environ.get('FRONTEND_URL', '').strip().rstrip('/')
+    CORS_ORIGINS = [
+        origin.strip().rstrip('/')
+        for origin in raw_origins.replace(';', ',').split(',')
+        if origin.strip()
+    ]
+    if frontend_url and frontend_url not in CORS_ORIGINS:
+        CORS_ORIGINS.append(frontend_url)
     CORS_ORIGIN_REGEX = os.environ.get('CORS_ORIGIN_REGEX', '').strip()
     ALLOW_VITE_DEV_ORIGINS = os.environ.get('ALLOW_VITE_DEV_ORIGINS', '1') == '1'
 

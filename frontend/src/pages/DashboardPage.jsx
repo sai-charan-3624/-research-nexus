@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FileText,
@@ -19,14 +19,18 @@ import {
 } from 'lucide-react';
 import { useResearch } from '../context/ResearchContext';
 import StatCard from '../components/common/StatCard';
+import LiveActivityMonitor from '../components/common/LiveActivityMonitor';
 import EmptyState from '../components/common/EmptyState';
 import StatusBadge from '../components/common/StatusBadge';
+import { STATS_REFRESH_INTERVAL_MS } from '../services/visitorTracker';
 
 export default function DashboardPage() {
   const navigate = useNavigate();
   const {
     settings,
     stats,
+    liveActivity,
+    refreshLiveActivity,
     recentPapers,
     history,
     dataLoading,
@@ -36,6 +40,42 @@ export default function DashboardPage() {
   } = useResearch();
   const [discoverInput, setDiscoverInput] = useState('');
   const [assistantPrompt, setAssistantPrompt] = useState('');
+
+  useEffect(() => {
+    if (typeof refreshLiveActivity !== 'function') return undefined;
+    refreshLiveActivity();
+
+    let intervalId = null;
+    const startPolling = () => {
+      if (intervalId !== null) window.clearInterval(intervalId);
+      if (document.visibilityState === 'hidden') return;
+      intervalId = window.setInterval(() => {
+        if (document.visibilityState !== 'hidden') {
+          refreshLiveActivity();
+        }
+      }, STATS_REFRESH_INTERVAL_MS);
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        if (intervalId !== null) {
+          window.clearInterval(intervalId);
+          intervalId = null;
+        }
+      } else {
+        refreshLiveActivity();
+        startPolling();
+      }
+    };
+
+    startPolling();
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      if (intervalId !== null) window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [refreshLiveActivity]);
 
   const handleDiscoverSubmit = (e) => {
     e.preventDefault();
@@ -136,6 +176,9 @@ export default function DashboardPage() {
           <span>{apiError}</span>
         </div>
       ) : null}
+
+      {/* Live User Activity Monitor */}
+      <LiveActivityMonitor activity={liveActivity} />
 
       {/* Research Overview Statistics */}
       <section aria-label="Workspace statistics">

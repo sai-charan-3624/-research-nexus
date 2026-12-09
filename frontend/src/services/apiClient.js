@@ -28,12 +28,24 @@ export function setStoredAuthToken(token) {
   }
 }
 
+export function normalizeApiBaseUrl(rawUrl) {
+  let clean = String(rawUrl || '').trim();
+  if (!clean) {
+    return 'http://localhost:5000';
+  }
+  if (!/^https?:\/\//i.test(clean)) {
+    const scheme = /^(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(clean) ? 'http://' : 'https://';
+    clean = `${scheme}${clean}`;
+  }
+  return clean.replace(/\/+$/, '').replace(/\/api$/i, '');
+}
+
 export function getDefaultApiBaseUrl() {
-  return (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000').replace(/\/+$/, '');
+  return normalizeApiBaseUrl(import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000');
 }
 
 async function requestApi(baseUrl, path, options = {}) {
-  const cleanBase = (baseUrl || getDefaultApiBaseUrl()).replace(/\/+$/, '');
+  const cleanBase = normalizeApiBaseUrl(baseUrl || getDefaultApiBaseUrl());
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), options.timeoutMs || DEFAULT_TIMEOUT_MS);
 
@@ -66,11 +78,22 @@ async function requestApi(baseUrl, path, options = {}) {
       ) {
         unauthorizedHandler();
       }
+      const fallbackMsg = [502, 503, 504].includes(response.status)
+        ? 'The workspace server is waking up or temporarily busy. Please wait a few seconds and try again.'
+        : 'This feature is temporarily unavailable. Please try again.';
       return {
         ok: false,
         status: response.status,
-        error: payload?.error || 'This feature is temporarily unavailable. Please try again.',
+        error: payload?.error || fallbackMsg,
         data: payload,
+      };
+    }
+
+    if (payload === null) {
+      return {
+        ok: false,
+        status: response.status,
+        error: 'Received an unexpected non-JSON response from the server endpoint.',
       };
     }
 
@@ -373,7 +396,7 @@ export function deleteNoteRequest(baseUrl, noteId) {
 }
 
 export async function downloadExportFile(baseUrl, payload) {
-  const cleanBase = (baseUrl || getDefaultApiBaseUrl()).replace(/\/+$/, '');
+  const cleanBase = normalizeApiBaseUrl(baseUrl || getDefaultApiBaseUrl());
   const token = getStoredAuthToken();
   try {
     const response = await fetch(`${cleanBase}/api/export`, {
@@ -404,4 +427,22 @@ export async function downloadExportFile(baseUrl, payload) {
   } catch {
     return { ok: false, error: 'Unable to export document right now.' };
   }
+}
+
+// Live User Activity endpoints (anonymous visitor tracking + aggregate counts)
+export function sendActivityHeartbeat(baseUrl, visitorId) {
+  return requestApi(baseUrl, '/api/activity/heartbeat', {
+    method: 'POST',
+    body: JSON.stringify({ visitor_id: visitorId }),
+    skipAuth: true,
+    timeoutMs: 15000,
+  });
+}
+
+export function fetchLiveActivityStats(baseUrl) {
+  return requestApi(baseUrl, '/api/activity/stats', {
+    method: 'GET',
+    skipAuth: true,
+    timeoutMs: 15000,
+  });
 }

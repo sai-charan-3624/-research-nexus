@@ -791,3 +791,34 @@ class ExportRequest(BaseModel):
     source_info: str = ''
 
 
+# ---------------------------------------------------------------------------
+# Live User Activity Schemas
+# ---------------------------------------------------------------------------
+
+
+class ActivityHeartbeatRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    visitor_id: str = Field(..., min_length=16, max_length=64)
+
+    @field_validator('visitor_id')
+    @classmethod
+    def validate_visitor_token(cls, value: str) -> str:
+        cleaned = (value or '').strip()
+        if not cleaned or not all(ch.isalnum() or ch in ('-', '_') for ch in cleaned):
+            raise ValueError(
+                'visitor_id must contain only letters, digits, hyphens, or underscores.'
+            )
+        if len(cleaned) < 16 or len(cleaned) > 64:
+            raise ValueError('visitor_id must be between 16 and 64 characters.')
+        return cleaned
+
+
+class LiveActivityStatsResponse(BaseModel):
+    currently_online: int
+    total_registered_users: int
+    total_visits: int
+    active_window_seconds: int
+    last_updated: str
+
+

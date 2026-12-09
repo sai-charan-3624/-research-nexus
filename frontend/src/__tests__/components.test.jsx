@@ -2,23 +2,55 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import PromptStrategySelector from '../components/common/PromptStrategySelector';
 import StatCard from '../components/common/StatCard';
+import LiveActivityMonitor from '../components/common/LiveActivityMonitor';
 import StatusBadge from '../components/common/StatusBadge';
 import EmptyState from '../components/common/EmptyState';
 import MarkdownRenderer from '../components/common/MarkdownRenderer';
 import PaperCard from '../components/papers/PaperCard';
+import DashboardPage from '../pages/DashboardPage';
 import LoginPage from '../pages/LoginPage';
 import RegisterPage from '../pages/RegisterPage';
+import { getOrCreateVisitorId } from '../services/visitorTracker';
 import { BookOpen } from 'lucide-react';
 
 const mockLoginAccount = jest.fn();
 const mockRegisterAccount = jest.fn();
+const mockRefreshLiveActivity = jest.fn();
+const mockLogHistory = jest.fn();
+const mockTouchPaperAccess = jest.fn();
 
 jest.mock('../context/ResearchContext', () => ({
   useResearch: () => ({
     isAuthenticated: false,
     authReady: true,
+    settings: {
+      researcherName: 'A. Sharma',
+      institution: 'Department of CSE',
+    },
+    stats: {
+      totalPapers: 2,
+      starredPapers: 1,
+      citationsGenerated: 3,
+      historyEvents: 5,
+      totalStorageKb: 18,
+    },
+    liveActivity: {
+      currentlyOnline: 14,
+      totalRegisteredUsers: 8,
+      totalVisits: 27,
+      lastUpdated: '2026-12-09T06:00:00Z',
+      loading: false,
+      error: '',
+    },
+    recentPapers: [],
+    history: [],
+    dataLoading: false,
+    apiError: '',
     loginAccount: mockLoginAccount,
     registerAccount: mockRegisterAccount,
+    refreshLiveActivity: mockRefreshLiveActivity,
+    logHistory: mockLogHistory,
+    touchPaperAccess: mockTouchPaperAccess,
   }),
 }));
 
@@ -164,5 +196,68 @@ describe('Research Nexus UI Components', () => {
 
     expect(screen.getByText('Passwords do not match.')).toBeInTheDocument();
     expect(mockRegisterAccount).not.toHaveBeenCalled();
+  });
+
+  test('LiveActivityMonitor displays online count, registered users, visits, loading, and errors', () => {
+    const { rerender } = render(
+      <LiveActivityMonitor
+        activity={{
+          currentlyOnline: 14,
+          totalRegisteredUsers: 8,
+          totalVisits: 27,
+          lastUpdated: '2026-12-09T06:00:00Z',
+          loading: false,
+          error: '',
+        }}
+      />
+    );
+
+    expect(screen.getByText('Live User Activity Monitor')).toBeInTheDocument();
+    expect(screen.getByText('Live')).toBeInTheDocument();
+    expect(screen.getByTestId('live-currently-online')).toHaveTextContent('14');
+    expect(screen.getByTestId('live-registered-users')).toHaveTextContent('8');
+    expect(screen.getByTestId('live-total-visits')).toHaveTextContent('27');
+    expect(screen.getByText(/Last Updated:/i)).toBeInTheDocument();
+
+    rerender(
+      <LiveActivityMonitor
+        activity={{
+          currentlyOnline: 0,
+          totalRegisteredUsers: 0,
+          totalVisits: 0,
+          lastUpdated: null,
+          loading: true,
+          error: 'Live activity counts are temporarily unavailable. Please try again.',
+        }}
+      />
+    );
+    expect(screen.getByText('Updating...')).toBeInTheDocument();
+    expect(
+      screen.getByText('Live activity counts are temporarily unavailable. Please try again.')
+    ).toBeInTheDocument();
+  });
+
+  test('visitorTracker reuses persistent anonymous visitor ID and Dashboard polls every 10 seconds', () => {
+    window.localStorage.clear();
+    const idTab1 = getOrCreateVisitorId();
+    const idTab2 = getOrCreateVisitorId();
+    expect(idTab1).toBe(idTab2);
+    expect(idTab1.length).toBeGreaterThanOrEqual(16);
+
+    jest.useFakeTimers();
+    try {
+      render(
+        <MemoryRouter>
+          <DashboardPage />
+        </MemoryRouter>
+      );
+      expect(mockRefreshLiveActivity).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('live-currently-online')).toHaveTextContent('14');
+
+      jest.advanceTimersByTime(10000);
+      expect(mockRefreshLiveActivity).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
